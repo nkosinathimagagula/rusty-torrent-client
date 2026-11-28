@@ -179,3 +179,42 @@ fn parse_dict_peers(list: &[BencodeValue<'_>]) -> Result<Vec<SocketAddr>, Tracke
 
     Ok(peers)
 }
+
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn test_parse_compact_peers_response() {
+    // Two peers:
+    // Peer 1: 192.168.1.10:6881  -> [192, 168, 1, 10, 0x1A, 0xE1]
+    // Peer 2: 10.0.0.1:51413     -> [10, 0, 0, 1, 0xC8, 0xD5]
+    let mut raw = Vec::new();
+    raw.extend_from_slice(b"d8:intervali1800e5:peers12:");
+    raw.extend_from_slice(&[192, 168, 1, 10, 0x1A, 0xE1]);
+    raw.extend_from_slice(&[10, 0, 0, 1, 0xC8, 0xD5]);
+    raw.extend_from_slice(b"e");
+
+    let resp = TrackerClient::parse_response(&raw).expect("Should parse valid response");
+    assert_eq!(resp.interval, 1800);
+    assert_eq!(resp.peers.len(), 2);
+    assert_eq!(resp.peers[0], "192.168.1.10:6881".parse().unwrap());
+    assert_eq!(resp.peers[1], "10.0.0.1:51413".parse().unwrap());
+  }
+
+  #[test]
+  fn test_tracker_failure_reason() {
+    let raw = b"d14:failure reason17:Torrent not founde";
+    let err = TrackerClient::parse_response(raw).unwrap_err();
+    assert!(matches!(err, TrackerError::TrackerFailure(msg) if msg == "Torrent not found"));
+  }
+
+  #[test]
+  fn test_invalid_compact_peers_length() {
+    // 7 bytes is not divisible by 6
+    let raw = b"d8:intervali900e5:peers7:1234567e";
+    let err = TrackerClient::parse_response(raw).unwrap_err();
+    assert!(matches!(err, TrackerError::InvalidResponse(_)));
+  }
+}
