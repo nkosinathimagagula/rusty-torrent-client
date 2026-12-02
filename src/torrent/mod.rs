@@ -21,6 +21,8 @@ pub enum TorrentError {
 pub struct Torrent {
   /// Tracker HTTP/HTTPS URL
   pub announce: String,
+  /// All HTTP/HTTPS tracker URLs (primary + announce-list backups)
+  pub announce_list: Vec<String>,
   /// Suggested filename to save on disk
   pub name: String,
   /// Total file size in bytes (single-file mode)
@@ -46,6 +48,28 @@ impl Torrent{
     // Extract tracker URL
     let announce_bytes = get_bytes(&root_dict, b"announce")?;
     let announce = from_utf8(announce_bytes)?.to_string();
+
+    let mut announce_list = Vec::new();
+    if announce.starts_with("https://") || announce.starts_with("http://") {
+      announce_list.push(announce.clone());
+    }
+
+    if let Some(BencodeValue::List(tiers)) = root_dict.get(&b"announce-list"[..]) {
+      for tier in tiers {
+        if let BencodeValue::List(urls) = tier {
+          for url_val in urls {
+            if let BencodeValue::ByteString(url_bytes) = url_val {
+              if let Ok(url_str) = std::str::from_utf8(url_bytes) {
+                if (url_str.starts_with("https://") || url_str.starts_with("http://")) 
+                  && !announce_list.contains(&url_str.to_string()) {
+                    announce_list.push(url_str.to_string());
+                }
+              }
+            }
+          }
+        }
+      }
+    }
 
     // Extract raw 'info' sclice and calculate sha1 info-hash
     let info_span = parser
@@ -99,6 +123,7 @@ impl Torrent{
     
     Ok(Self {
       announce,
+      announce_list,
       name,
       length,
       piece_length,
