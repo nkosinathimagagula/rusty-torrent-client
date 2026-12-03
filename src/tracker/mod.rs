@@ -2,7 +2,7 @@ use crate::bencode::{value::Parser, BencodeValue, BencodeError};
 use crate::torrent::{self, Torrent};
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -33,14 +33,20 @@ pub struct TrackerClient {
 
 impl TrackerClient {
   pub fn new(peer_id: [u8; 20], port: u16) -> Self {
+    let http = reqwest::Client::builder()
+      .timeout(Duration::from_secs(10))
+      .user_agent("rusty-torrent-client/0.1.0")
+      .build()
+      .expect("Failed to build HTTP client");
+
     Self {
-      http: reqwest::Client::new(),
+      http,
       peer_id,
       port,
     }
   }
 
-  fn build_announce_url(&self, torrent: &Torrent) -> String {
+  fn build_announce_url(&self, base_url: &str, torrent: &Torrent) -> String {
     let encoded_info_hash = urlencoding::encode_binary(&torrent.info_hash);
     let encoded_peer_id = urlencoding::encode_binary(&self.peer_id);
 
@@ -49,7 +55,7 @@ impl TrackerClient {
 
     format!(
       "{}{}info_hash={}&peer_id={}&port={}&uploaded=0&downloaded=0&left={}&compact=1&event=started",
-      torrent.announce,
+      base_url,
       separator,
       encoded_info_hash,
       encoded_peer_id,
@@ -94,12 +100,10 @@ impl TrackerClient {
     )
   }
 
-  pub async fn announce(&self, torrent: &Torrent) -> Result<TrackerResponse, TrackerError> {
-    let url = self.build_announce_url(torrent);
-
+  async fn try_announce(&self, url: &str) -> Result<TrackerResponse, TrackerError> {
     let response_bytes = self
       .http
-      .get(&url)
+      .get(url)
       .send()
       .await?
       .error_for_status()?
@@ -107,6 +111,29 @@ impl TrackerClient {
       .await?;
 
     Self::parse_response(&response_bytes)
+  }
+
+  pub async fn announce(&self, torrent: &Torrent) -> Result<TrackerResponse, TrackerError> {
+    if torrent.announce_list.is_empty() {
+      return Err(TrackerError::InvalidResponse("No HTTP/HTTPS trackers found in torrent"));
+    }
+
+    let mut last_err = None;
+
+    for tracker_url in &torrent.announce_list {
+      let url = self.build_announce_url(tracker_url, torrent);
+      println!("Trying tracker: {}", tracker_url);
+
+      match self.try_announce(&url).await {
+        Ok(resp) => return Ok(resp),
+        Err(e) => {
+          eprintln!("-> Tracker failed ({}): {}", tracker_url, e);
+          last_err = Some(e)
+        }
+      }
+    }
+
+    Err(last_err.unwrap_or(TrackerError::InvalidResponse("All HTTP trackers failed")))
   }
 }
 
