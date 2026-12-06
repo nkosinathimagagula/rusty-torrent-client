@@ -1,6 +1,7 @@
 mod bencode;
 mod torrent;
 mod tracker;
+mod peer;
 
 use anyhow::Result;
 use torrent::Torrent;
@@ -20,7 +21,7 @@ async fn main() -> Result<()> {
 
   let peer_id = generate_peer_id();
   let traker = TrackerClient::new(peer_id, 6881);
-  let response = traker.announce(&torrent).await?;
+  let response = traker.announce(&torrent).await?; 
 
   println!(
     "Tracker responded! Interval: {}s | Peers found: {}",
