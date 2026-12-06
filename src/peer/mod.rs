@@ -4,7 +4,7 @@ use thiserror::Error;
 use tokio::{net::TcpStream, time::timeout};
 
 const PROTOCOL_STRING: &[u8; 19] = b"BitTorrent protocol";
-const HANDSHAKE_LEN: usize = 8;
+const HANDSHAKE_LEN: usize = 68;
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Error, Debug)]
