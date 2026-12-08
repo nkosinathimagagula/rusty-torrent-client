@@ -114,3 +114,40 @@ pub async fn connect_and_handshake(
 
   Ok((stream, remote_handshake))
 }
+
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn test_handshake_roundtrip() {
+    let info_hash = [0x11; 20];
+    let peer_id = *b"-RT0001-123456789012";
+    let hs = Handshake::new(info_hash, peer_id);
+
+    let raw = hs.to_bytes();
+
+    assert_eq!(raw.len(), 68);
+    assert_eq!(raw[0], 19);
+    assert_eq!(&raw[1..20], b"BitTorrent protocol");
+
+    let parsed = Handshake::from_bytes(&raw).expect("Should parse valid handshake");
+
+    assert_eq!(parsed, hs)
+  }
+
+  #[test]
+  fn test_handshake_invalid_protocol() {
+    let mut raw = [0u8; 68];
+    raw[0] = 19;
+    raw[1..20].copy_from_slice(b"NotBitTorrentProto!");
+
+    assert!(
+      matches!(
+        Handshake::from_bytes(&raw),
+        Err(PeerError::InvalidProtocol)
+      )
+    );
+  }
+}
