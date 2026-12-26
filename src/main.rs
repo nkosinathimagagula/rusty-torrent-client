@@ -6,6 +6,7 @@ mod peer;
 use anyhow::Result;
 use torrent::Torrent;
 use tracker::{TrackerClient, generate_peer_id};
+use peer::connect_and_handshake;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -29,8 +30,24 @@ async fn main() -> Result<()> {
     response.peers.len()
   );
 
-  for peer in response.peers.iter().take(10) {
-    println!("  - {}", peer);
+  for peer_addr in response.peers.iter().take(10) {
+    match connect_and_handshake(*peer_addr, torrent.info_hash, peer_id).await {
+      Ok((_stream, remote_sh)) => {
+        println!(
+          "  [SUCCESS] {} -> Remote Peer ID: {:?} (reserved: {:?})",
+          peer_addr,
+          remote_sh.peer_id_display(),
+          remote_sh.reserved
+        );
+      }
+      Err(e) => {
+        println!(
+          "  [FAILED] {} -> {}",
+          peer_addr,
+          e
+        )
+      }
+    }
   }
 
   Ok(())
